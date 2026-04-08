@@ -1,13 +1,10 @@
 module.exports = {
   apps: [{
     name: 'yewu-api',
-    script: 'npx',
-    args: 'tsx src/api/index.ts',
+    script: 'start-server.js',
     cwd: '/home/admin/.openclaw/workspace-dev/业财一体化-mvp',
-
-    // 集群模式
-    instances: 2,
-    exec_mode: 'cluster',
+    interpreter: 'node',
+    interpreter_args: '--experimental-vm-modules',
 
     // 自动重启
     watch: false,
@@ -30,10 +27,5 @@ module.exports = {
     error_file: '/var/log/yewu-api/error.log',
     out_file: '/var/log/yewu-api/out.log',
     merge_logs: true,
-
-    // 优雅关闭
-    kill_timeout: 5000,
-    wait_ready: true,
-    listen_timeout: 10000,
   }]
 };
