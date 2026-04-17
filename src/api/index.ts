@@ -85,7 +85,7 @@ export async function createServer(): Promise<FastifyInstance> {
   await fastify.register(aiRoutes, { prefix });
   await fastify.register(createAiFileRoutes(processor), { prefix });
   await fastify.register(createAiReconcileRoutes(prisma, engine), { prefix });
-  await fastify.register(createBffRoutes, { prefix });
+  await fastify.register(createBffRoutes(prisma), { prefix });
 
   return fastify;
 }
