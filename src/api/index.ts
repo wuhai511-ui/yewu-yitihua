@@ -10,7 +10,7 @@ import { createTemplateRoutes } from '../business/routes/template.js';
 import { merchantRoutes } from '../business/routes/merchant.js';
 import { transactionRoutes } from '../business/routes/transaction.js';
 import { aiRoutes, createAiFileRoutes, createAiReconcileRoutes } from '../business/routes/ai.js';
-import { createAuthRoutes } from '../business/routes/auth.js';
+
 import { createBffRoutes } from '../bff/routes/bff.routes.js';
 import { createUserRoutes } from '../business/routes/user.js';
 import { FileProcessor } from '../business/services/file-processor.js';
@@ -80,7 +80,6 @@ export async function createServer(): Promise<FastifyInstance> {
   await fastify.register(createTemplateRoutes(prisma), { prefix });
   await fastify.register(merchantRoutes, { prefix });
   await fastify.register(transactionRoutes, { prefix });
-  await fastify.register(createAuthRoutes(prisma), { prefix });
   await fastify.register(createUserRoutes(prisma), { prefix });
   await fastify.register(aiRoutes, { prefix });
   await fastify.register(createAiFileRoutes(processor), { prefix });
