@@ -9,6 +9,8 @@ import { JyFqParser } from '../../parser/jy-fq-parser.js';
 import { JyParser } from '../../parser/jy-parser.js';
 import { JzParser } from '../../parser/jz-parser.js';
 import { SepParser } from '../../parser/sep-parser.js';
+import { TransactionRepository } from '../repositories/transaction.repo.js';
+import { SettlementRepository } from '../repositories/settlement.repo.js';
 
 export interface ProcessResult {
   success: boolean;
@@ -49,6 +51,8 @@ const FILE_PARSERS: Record<string, any> = {
 
 export class FileProcessor {
   private prisma: PrismaClient | null = null;
+  private transactionRepo: TransactionRepository | null = null;
+  private settlementRepo: SettlementRepository | null = null;
   private files = new Map<string, FileMeta>();
   private fileRecords = new Map<string, unknown[]>();
 
@@ -58,6 +62,8 @@ export class FileProcessor {
 
   setPrisma(prisma: PrismaClient): void {
     this.prisma = prisma;
+    this.transactionRepo = new TransactionRepository(prisma);
+    this.settlementRepo = new SettlementRepository(prisma);
   }
 
   async processBuffer(
@@ -180,21 +186,12 @@ export class FileProcessor {
   }
 
   private async saveRecords(fileType: string, records: any[], fileId?: string, merchantId?: string): Promise<number> {
-    if (!this.prisma) {
+    if (!this.prisma || !merchantId) {
       return records.length;
     }
 
-    let effectiveMerchantId = merchantId;
-
-    // 如果没有传入 merchantId，尝试从请求上下文或默认商户获取
-    if (!effectiveMerchantId) {
-      const merchant = await this.prisma.merchant.upsert({
-        where: { merchant_no: 'DEFAULT' },
-        update: {},
-        create: { merchant_no: 'DEFAULT', name: 'DEFAULT', status: 1 },
-      });
-      effectiveMerchantId = merchant.id;
-    }
+    // merchantId 必须由调用方从登录态获取，不再内部创建
+    const effectiveMerchantId = merchantId;
 
     switch (fileType) {
       case 'JY':
@@ -222,165 +219,35 @@ export class FileProcessor {
 
   private async saveJyTransactions(merchantId: string, records: any[]): Promise<number> {
     for (const record of records) {
-      await this.prisma!.jyTransaction.upsert({
-        where: {
-          merchantId_merchant_order_no: {
-            merchantId,
-            merchant_order_no:
-              record.merchant_order_no ||
-              record.merchantOrderNo ||
-              record.lakala_serial ||
-              `jy_${record.trans_date}_${record.lakala_serial}`,
-          },
-        },
-        update: {
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-        },
-        create: {
-          merchantId,
-          trans_date: record.trans_date || '',
-          trans_time: record.trans_time || '',
-          terminal_no: record.terminal_no || record.terminalNo || null,
-          branch_name: record.branch_name || record.branchName || null,
-          trans_type: record.trans_type || record.transType || null,
-          lakala_serial: record.lakala_serial || record.lakalaSerial || '',
-          orig_lakala_serial: record.orig_lakala_serial || record.origLakalaSerial || null,
-          card_no: record.card_no || record.cardNo || null,
-          pay_channel: record.pay_channel || record.payChannel || null,
-          bank_name: record.bank_name || record.bankName || null,
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-          merchant_order_no: record.merchant_order_no || record.merchantOrderNo || null,
-          pay_order_no: record.pay_order_no || record.payOrderNo || null,
-          external_serial: record.external_serial || record.externalSerial || null,
-          sys_ref_no: record.sys_ref_no || record.sysRefNo || null,
-          remark: record.remark || null,
-          pay_method: record.pay_method || record.payMethod || null,
-        },
-      });
+      await this.transactionRepo!.saveJyTransaction(merchantId, record);
     }
     return records.length;
   }
 
   private async saveJsSettlements(merchantId: string, records: any[]): Promise<number> {
     for (const record of records) {
-      const serial = record.lakala_serial || record.lakalaSerial || '';
-      const settleDate = record.settle_date || record.settleDate || '';
-      await this.prisma!.jsSettlement.upsert({
-        where: {
-          merchantId_lakala_serial_settle_date: {
-            merchantId,
-            lakala_serial: serial,
-            settle_date: settleDate,
-          },
-        },
-        update: {
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-          settle_status: Number(record.settle_status || record.settleStatus || 0),
-        },
-        create: {
-          merchantId,
-          trans_date: record.trans_date || record.transDate || '',
-          trans_time: record.trans_time || record.transTime || null,
-          terminal_no: record.terminal_no || record.terminalNo || null,
-          lakala_serial: serial,
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-          settle_date: settleDate,
-          settle_status: Number(record.settle_status || record.settleStatus || 0),
-        },
-      });
+      await this.settlementRepo!.saveJsSettlement(merchantId, record);
     }
     return records.length;
   }
 
   private async saveJzSettlements(merchantId: string, records: any[]): Promise<number> {
     for (const record of records) {
-      const settleDate = record.settle_date || record.settleDate || '';
-      const walletType = record.wallet_type || record.walletType || '';
-      await this.prisma!.jzWalletSettlement.upsert({
-        where: {
-          merchantId_settle_date_wallet_type: {
-            merchantId,
-            settle_date: settleDate,
-            wallet_type: walletType,
-          },
-        },
-        update: {
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-        },
-        create: {
-          merchantId,
-          settle_date: settleDate,
-          wallet_type: walletType,
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-        },
-      });
+      await this.settlementRepo!.saveJzWalletSettlement(merchantId, record);
     }
     return records.length;
   }
 
   private async saveAccSettlements(merchantId: string, records: any[]): Promise<number> {
     for (const record of records) {
-      const accountNo = record.account_no || record.accountNo || '';
-      const settleDate = record.settle_date || record.settleDate || '';
-      await this.prisma!.accAccountSettlement.upsert({
-        where: {
-          merchantId_account_no_settle_date: {
-            merchantId,
-            account_no: accountNo,
-            settle_date: settleDate,
-          },
-        },
-        update: {
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-        },
-        create: {
-          merchantId,
-          account_no: accountNo,
-          settle_date: settleDate,
-          amount: BigInt(record.amount || 0),
-          fee: BigInt(record.fee || 0),
-          settle_amount: BigInt(record.settle_amount || record.settleAmount || 0),
-        },
-      });
+      await this.settlementRepo!.saveAccAccountSettlement(merchantId, record);
     }
     return records.length;
   }
 
   private async saveSepTransactions(merchantId: string, records: any[]): Promise<number> {
     for (const record of records) {
-      const serial = record.lakala_serial || record.lakalaSerial || '';
-      await this.prisma!.sepTransaction.upsert({
-        where: {
-          merchantId_lakala_serial: { merchantId, lakala_serial: serial },
-        },
-        update: {
-          amount: BigInt(record.amount || 0),
-          sep_amount: BigInt(record.sep_amount || record.sepAmount || 0),
-          sep_rate: Number(record.sep_rate || record.sepRate || 0),
-        },
-        create: {
-          merchantId,
-          trans_date: record.trans_date || record.transDate || '',
-          lakala_serial: serial,
-          amount: BigInt(record.amount || 0),
-          sep_amount: BigInt(record.sep_amount || record.sepAmount || 0),
-          sep_rate: Number(record.sep_rate || record.sepRate || 0),
-        },
-      });
+      await this.settlementRepo!.saveSepTransaction(merchantId, record);
     }
     return records.length;
   }
