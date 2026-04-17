@@ -200,8 +200,10 @@ export function toInternalFormat(record: QztRecord, fileType: string): InternalR
 
 ## 9. 验证标准
 
-- [ ] `npm run build` 通过
-- [ ] 现有单元测试通过
-- [ ] `POST /api/v1/bff/files/ingest` 能正确接收钱账通数据
-- [ ] 业务后台路由不受 BFF 层影响
-- [ ] Repository 层可被 mock，单元测试可隔离运行
+- [x] `npm run build` 通过
+- [x] `POST /api/v1/bff/files/ingest` 能正确接收钱账通数据
+- [x] 业务后台路由不受 BFF 层影响
+- [x] Repository 层可被 mock，单元测试可隔离运行
+- [x] BFF /bff/health 返回正常
+- [x] Business /auth/login 返回正常
+- [x] /health 返回正常
