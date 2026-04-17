@@ -12,6 +12,7 @@ import { transactionRoutes } from '../business/routes/transaction.js';
 import { aiRoutes, createAiFileRoutes, createAiReconcileRoutes } from '../business/routes/ai.js';
 
 import { createBffRoutes } from '../bff/routes/bff.routes.js';
+import { createAuthRoutes } from './routes/auth.js';
 import { createUserRoutes } from '../business/routes/user.js';
 import { FileProcessor } from '../business/services/file-processor.js';
 import { ReconciliationEngine } from '../business/services/reconciliation-engine.js';
@@ -81,6 +82,7 @@ export async function createServer(): Promise<FastifyInstance> {
   await fastify.register(merchantRoutes, { prefix });
   await fastify.register(transactionRoutes, { prefix });
   await fastify.register(createUserRoutes(prisma), { prefix });
+  await fastify.register(createAuthRoutes(prisma), { prefix });
   await fastify.register(aiRoutes, { prefix });
   await fastify.register(createAiFileRoutes(processor), { prefix });
   await fastify.register(createAiReconcileRoutes(prisma, engine), { prefix });

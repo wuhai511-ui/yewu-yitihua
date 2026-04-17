@@ -1,4 +1,5 @@
 import type { ParseResult, JyTransaction } from '../types/parser.js';
+import { parsePipeDelimited, parseCSV, parseExcelBuffer, isExcelFile, type ParsedData } from '../utils/file-parser.js';
 
 export class JyParser {
   // 字段映射：表头 -> 数据库字段
@@ -23,39 +24,51 @@ export class JyParser {
     '系统参考号': 'sys_ref_no',
     '备注': 'remark',
     '支付方式': 'pay_method',
+    // 兼容 CSV/Excel 中可能的列名
+    '交易金额': 'amount',
+    '手续费': 'fee',
+    '结算金额': 'settle_amount',
   };
 
-  parse(content: string): ParseResult<JyTransaction> {
-    if (!content || content.trim().length === 0) {
+  /**
+   * 解析文件内容（支持 TXT/CSV/Excel）
+   * @param content 文件内容字符串
+   * @param filename 文件名（用于判断格式）
+   * @param buffer 可选的 Buffer（用于 Excel 文件）
+   */
+  parse(content: string, filename?: string, buffer?: Buffer): ParseResult<JyTransaction> {
+    if (!content && !buffer) {
       return { success: false, records: [], error: 'Content is empty' };
     }
 
-    const lines = content.trim().split('\n');
-    if (lines.length === 0) {
-      return { success: false, records: [], error: 'No lines to parse' };
+    let data: ParsedData;
+
+    // 根据文件扩展名选择解析方式
+    if (buffer && filename && isExcelFile(filename)) {
+      data = parseExcelBuffer(buffer);
+    } else {
+      const ext = filename?.toLowerCase().split('.').pop();
+      if (ext === 'csv') {
+        data = parseCSV(content);
+      } else {
+        data = parsePipeDelimited(content);
+      }
     }
 
-    // 解析表头
-    const headers = this.parseLine(lines[0]);
-    if (headers.length === 0) {
+    if (data.headers.length === 0) {
       return { success: false, records: [], error: 'Invalid header' };
     }
 
     // 解析数据行
     const records: JyTransaction[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
-
+    for (let i = 0; i < data.rows.length; i++) {
       try {
-        const values = this.parseLine(line);
-        const record = this.mapToRecord(headers, values);
+        const record = this.mapToRecord(data.headers, data.rows[i]);
         if (record && this.validate(record)) {
           records.push(record);
         }
       } catch (error) {
-        // 跳过无效行
-        console.warn(`Line ${i + 1} parse error:`, error);
+        console.warn(`Row ${i + 1} parse error:`, error);
       }
     }
 
@@ -67,10 +80,6 @@ export class JyParser {
     return required.every(field => record[field as keyof JyTransaction] !== undefined && record[field as keyof JyTransaction] !== '');
   }
 
-  private parseLine(line: string): string[] {
-    return line.split('|').map(field => field.trim());
-  }
-
   private mapToRecord(headers: string[], values: string[]): JyTransaction | null {
     const raw: Record<string, unknown> = {};
 
@@ -80,6 +89,19 @@ export class JyParser {
         raw[fieldName] = values[index];
       }
     });
+
+    // 金额字段解析（支持元和分）
+    const parseAmount = (value: unknown): number => {
+      if (!value) return 0;
+      const str = String(value).replace(/[,，]/g, '');
+      const num = parseFloat(str);
+      if (isNaN(num)) return 0;
+      // 如果数值看起来像元（有小数点或小于10000），转换为分
+      if (str.includes('.') || num < 10000) {
+        return Math.round(num * 100);
+      }
+      return Math.round(num);
+    };
 
     return {
       merchant_no: String(raw.merchant_no || ''),
@@ -93,9 +115,9 @@ export class JyParser {
       card_no: raw.card_no ? String(raw.card_no) : undefined,
       pay_channel: raw.pay_channel ? String(raw.pay_channel) : undefined,
       bank_name: raw.bank_name ? String(raw.bank_name) : undefined,
-      amount: parseInt(String(raw.amount || '0'), 10) || 0,
-      fee: parseInt(String(raw.fee || '0'), 10) || 0,
-      settle_amount: parseInt(String(raw.settle_amount || '0'), 10) || 0,
+      amount: parseAmount(raw.amount),
+      fee: parseAmount(raw.fee),
+      settle_amount: parseAmount(raw.settle_amount),
       merchant_order_no: raw.merchant_order_no ? String(raw.merchant_order_no) : undefined,
       pay_order_no: raw.pay_order_no ? String(raw.pay_order_no) : undefined,
       external_serial: raw.external_serial ? String(raw.external_serial) : undefined,

@@ -10,17 +10,19 @@
     "db:migrate": "tsx src/db/migrate.ts"
   },
   "dependencies": {
-    "@fastify/cors": "^8.5.0",
+    "@fastify/cors": "8.4.2",
+    "@fastify/multipart": "8.1.0",
     "@prisma/client": "^5.22.0",
     "chokidar": "^3.6.0",
     "date-fns": "^3.3.0",
-    "fastify": "^4.26.0",
+    "fastify": "^4.28.0",
     "node-cron": "^3.0.3",
     "openai": "^6.33.0",
     "pg": "^8.11.0",
     "prisma": "^5.22.0",
     "unzipper": "^0.10.14",
-    "uuid": "^9.0.1"
+    "uuid": "^9.0.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

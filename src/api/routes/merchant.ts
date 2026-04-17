@@ -3,6 +3,8 @@
  * GET  /merchants           — 商户列表
  * POST /merchants           — 创建商户
  * GET  /merchants/:id       — 商户详情
+ * PUT  /merchants/:id       — 更新商户
+ * DELETE /merchants/:id     — 删除商户
  * GET  /merchants/:id/stats — 商户统计数据
  */
 import type { FastifyPluginAsync } from 'fastify';
@@ -58,7 +60,7 @@ export const merchantRoutes: FastifyPluginAsync = async (fastify) => {
     const start = (page - 1) * pageSize;
     const items = list.slice(start, start + pageSize);
 
-    return ok(items as unknown[], { page, pageSize, total });
+    return { code: 0, message: 'success', data: { list: items, pagination: { page, pageSize, total } } };
   });
 
   /** 创建商户 */
@@ -101,6 +103,37 @@ export const merchantRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     return ok(merchant);
+  });
+
+  /** 更新商户 */
+  fastify.put('/merchants/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = request.body as Record<string, unknown>;
+    const merchant = merchants.get(id);
+
+    if (!merchant) {
+      return reply.status(404).send(err(4, 'Merchant not found'));
+    }
+
+    // 只允许更新 name 和 status
+    if (body.name !== undefined) merchant.name = String(body.name);
+    if (body.status !== undefined) merchant.status = Number(body.status);
+    merchant.updated_at = new Date().toISOString();
+
+    merchants.set(id, merchant);
+    return ok(merchant);
+  });
+
+  /** 删除商户 */
+  fastify.delete('/merchants/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    if (!merchants.has(id)) {
+      return reply.status(404).send(err(4, 'Merchant not found'));
+    }
+
+    merchants.delete(id);
+    return ok({ id });
   });
 
   /** 商户统计数据 */
