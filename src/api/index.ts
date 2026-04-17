@@ -1,15 +1,26 @@
 import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import { PrismaClient } from '@prisma/client';
 import { healthRoutes } from './routes/health.js';
 import { createFileRoutes } from './routes/file.js';
-import { reconciliationRoutes } from './routes/reconciliation.js';
+import { createReconciliationRoutes } from './routes/reconciliation.js';
+import { createInvoiceRoutes } from './routes/invoice.js';
+import { createTemplateRoutes } from './routes/template.js';
 import { merchantRoutes } from './routes/merchant.js';
-import { aiRoutes } from './routes/ai.js';
+import { transactionRoutes } from './routes/transaction.js';
+import { aiRoutes, createAiFileRoutes, createAiReconcileRoutes } from './routes/ai.js';
+import { createAuthRoutes } from './routes/auth.js';
+import { createBffRoutes } from '../bff/routes/bff.routes.js';
+import { createUserRoutes } from './routes/user.js';
 import { FileProcessor } from '../services/file-processor.js';
+import { ReconciliationEngine } from '../services/reconciliation-engine.js';
 import { createPool } from '../db/pool.js';
 
 let server: FastifyInstance | null = null;
 let processor: FileProcessor | null = null;
+let prisma: PrismaClient | null = null;
+const engine = new ReconciliationEngine();
 
 /** 空池（测试用，不连接真实数据库） */
 const mockPool = {
@@ -43,20 +54,38 @@ export async function createServer(): Promise<FastifyInstance> {
     logger: false,
   });
 
+  // 初始化 Prisma
+  prisma = new PrismaClient();
+
   // 初始化 FileProcessor
   const pool = buildPool();
   processor = new FileProcessor(pool);
+  processor.setPrisma(prisma);
 
   // 注册插件
   await fastify.register(cors, { origin: true });
+  await fastify.register(multipart, {
+    limits: {
+      fileSize: 50 * 1024 * 1024, // 50MB
+      files: 10, // 最多10个文件
+    },
+  });
 
   // 注册路由（统一前缀 /api/v1）
   const prefix = '/api/v1';
   await fastify.register(healthRoutes, { prefix });
   await fastify.register(createFileRoutes(processor), { prefix });
-  await fastify.register(reconciliationRoutes, { prefix });
+  await fastify.register(createReconciliationRoutes(prisma), { prefix });
+  await fastify.register(createInvoiceRoutes(prisma), { prefix });
+  await fastify.register(createTemplateRoutes(prisma), { prefix });
   await fastify.register(merchantRoutes, { prefix });
+  await fastify.register(transactionRoutes, { prefix });
+  await fastify.register(createAuthRoutes(prisma), { prefix });
+  await fastify.register(createUserRoutes(prisma), { prefix });
   await fastify.register(aiRoutes, { prefix });
+  await fastify.register(createAiFileRoutes(processor), { prefix });
+  await fastify.register(createAiReconcileRoutes(prisma, engine), { prefix });
+  await fastify.register(createBffRoutes, { prefix });
 
   return fastify;
 }
