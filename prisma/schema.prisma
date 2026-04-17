@@ -3,7 +3,8 @@
 // 生产环境切换 PostgreSQL 时：改 provider + 安装对应依赖即可
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
 }
 
 datasource db {
@@ -76,6 +77,7 @@ model JyTransaction {
   sys_ref_no          String?             @map("sys_ref_no")
   remark              String?
   pay_method          String?             @map("pay_method")
+  file_id             String?             @map("file_id")
   created_at          DateTime @default(now())
 
   merchant            Merchant @relation("MerchantJYT", fields: [merchantId], references: [id])
@@ -83,6 +85,7 @@ model JyTransaction {
   @@unique([merchantId, merchant_order_no])
   @@index([merchantId, trans_date])
   @@index([trans_date])
+  @@index([file_id])
 }
 
 // ─── 结算明细（JS）───────────────────────────────────────────────────────────
@@ -99,12 +102,14 @@ model JsSettlement {
   settle_amount BigInt   @map("settle_amount")
   settle_date   String   @map("settle_date")
   settle_status Int      @map("settle_status")
+  file_id       String?  @map("file_id")
   created_at    DateTime @default(now())
 
   merchant      Merchant @relation("MerchantJS", fields: [merchantId], references: [id])
 
   @@unique([merchantId, lakala_serial, settle_date])
   @@index([settle_date])
+  @@index([file_id])
 }
 
 // ─── 钱包结算（JZ）───────────────────────────────────────────────────────────
@@ -232,34 +237,6 @@ model JyInstallment {
   @@index([trans_date])
 }
 
-// ─── 对账批次记录 ───────────────────────────────────────────────────────────
-
-model ReconciliationBatch {
-  id               String    @id @default(uuid())
-  batch_no         String    @unique
-  check_date       String    @map("check_date")
-  batch_type       String    @map("batch_type")
-  business_file_id String?   @map("business_file_id")
-  channel_file_id  String?   @map("channel_file_id")
-  record_count     Int       @map("record_count")
-  total_amount     BigInt    @map("total_amount")
-  match_count      Int       @default(0) @map("match_count")
-  rolling_count    Int       @default(0) @map("rolling_count")
-  long_count       Int       @default(0) @map("long_count")
-  short_count      Int       @default(0) @map("short_count")
-  amount_diff_count Int      @default(0) @map("amount_diff_count")
-  status           Int       @default(0)
-  error_msg        String?   @map("error_msg")
-  started_at       DateTime  @default(now()) @map("started_at")
-  finished_at      DateTime? @map("finished_at")
-
-  details           ReconciliationDetail[]
-
-  @@index([check_date])
-  @@index([status])
-  @@index([batch_type])
-}
-
 // ─── 业务订单 ───────────────────────────────────────────────────────────────
 
 model BusinessOrder {
@@ -356,4 +333,32 @@ model BillTemplate {
   @@index([type])
   @@index([is_default])
   @@index([sample_fingerprint])
+}
+
+// ─── 对账批次记录 ───────────────────────────────────────────────────────────
+
+model ReconciliationBatch {
+  id               String    @id @default(uuid())
+  batch_no         String    @unique
+  check_date       String    @map("check_date")
+  batch_type       String    @map("batch_type")      // ORDER_VS_JY / JY_VS_JS
+  business_file_id String?   @map("business_file_id") // 业务订单文件ID
+  channel_file_id  String?   @map("channel_file_id")  // 渠道文件ID
+  record_count     Int       @map("record_count")
+  total_amount     BigInt    @map("total_amount")
+  match_count      Int       @default(0) @map("match_count")    // 对平
+  rolling_count    Int       @default(0) @map("rolling_count")  // 滚动对平
+  long_count       Int       @default(0) @map("long_count")     // 长款
+  short_count      Int       @default(0) @map("short_count")    // 短款
+  amount_diff_count Int      @default(0) @map("amount_diff_count") // 金额不一致
+  status           Int       @default(0)              // 0=待处理 1=处理中 2=完成 3=失败
+  error_msg        String?   @map("error_msg")
+  started_at       DateTime  @default(now()) @map("started_at")
+  finished_at      DateTime? @map("finished_at")
+
+  details          ReconciliationDetail[]
+
+  @@index([check_date])
+  @@index([status])
+  @@index([batch_type])
 }
