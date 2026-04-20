@@ -490,7 +490,7 @@ function detectReconciliationIntent(text: string): boolean {
  * POST /ai/reconcile — AI 触发对账
  */
 export const createAiReconcileRoutes = (
-  prisma: { reconciliationBatch: { create: Function; findMany: Function; update: Function }; businessOrder: { findMany: Function }; jyTransaction: { findMany: Function }; jsSettlement: { findMany: Function } },
+  prisma: { reconciliationBatch: { create: Function; findMany: Function; update: Function }; reconciliationDetail: { create: Function }; businessOrder: { findMany: Function }; jyTransaction: { findMany: Function }; jsSettlement: { findMany: Function } },
   engine: { reconcile: Function }
 ): FastifyPluginAsync => {
   return async (fastify) => {
@@ -529,10 +529,16 @@ export const createAiReconcileRoutes = (
         // 按批次关联的文件ID过滤（如果可用）
         const businessWhere: any = {};
         const channelWhere: any = {};
-        if (batch.check_date) businessWhere.trans_date = batch.check_date;
-        if (batch.check_date) channelWhere.trans_date = batch.check_date;
-        if (batch.business_file_id) businessWhere.file_id = batch.business_file_id;
-        if (batch.channel_file_id) channelWhere.file_id = batch.channel_file_id;
+        if (batch.business_file_id) {
+          businessWhere.file_id = batch.business_file_id;
+        } else if (batch.check_date) {
+          businessWhere.trans_date = batch.check_date;
+        }
+        if (batch.channel_file_id) {
+          channelWhere.file_id = batch.channel_file_id;
+        } else if (batch.check_date) {
+          channelWhere.trans_date = batch.check_date;
+        }
 
         businessData = await prisma.businessOrder.findMany({
           where: Object.keys(businessWhere).length > 0 ? businessWhere : undefined,
@@ -543,10 +549,16 @@ export const createAiReconcileRoutes = (
       } else if (batch.batch_type === 'JY_VS_JS') {
         const businessWhere: any = {};
         const channelWhere: any = {};
-        if (batch.check_date) businessWhere.trans_date = batch.check_date;
-        if (batch.check_date) channelWhere.trans_date = batch.check_date;
-        if (batch.business_file_id) businessWhere.file_id = batch.business_file_id;
-        if (batch.channel_file_id) channelWhere.file_id = batch.channel_file_id;
+        if (batch.business_file_id) {
+          businessWhere.file_id = batch.business_file_id;
+        } else if (batch.check_date) {
+          businessWhere.trans_date = batch.check_date;
+        }
+        if (batch.channel_file_id) {
+          channelWhere.file_id = batch.channel_file_id;
+        } else if (batch.check_date) {
+          channelWhere.trans_date = batch.check_date;
+        }
 
         businessData = await prisma.jyTransaction.findMany({
           where: Object.keys(businessWhere).length > 0 ? businessWhere : undefined,
@@ -557,6 +569,23 @@ export const createAiReconcileRoutes = (
       }
 
       const result = engine.reconcile(businessData, channelData, batch.batch_type as any);
+
+      // ??????
+      for (const detail of result.details) {
+        await prisma.reconciliationDetail.create({
+          data: {
+            batch_id: batch.id,
+            serial_no: detail.serial_no,
+            result_type: detail.result_type,
+            business_amount: detail.business_amount ? BigInt(detail.business_amount) : null,
+            channel_amount: detail.channel_amount ? BigInt(detail.channel_amount) : null,
+            diff_amount: detail.diff_amount ? BigInt(detail.diff_amount) : null,
+            match_date: detail.match_date || null,
+            business_data: null,
+            channel_data: null,
+          },
+        });
+      }
 
       // 更新批次统计
       const totalAmount = result.details.reduce((sum: bigint, d: { business_amount?: bigint; channel_amount?: bigint }) => {

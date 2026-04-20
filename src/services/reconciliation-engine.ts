@@ -31,6 +31,10 @@ export interface ReconResult {
   details: ReconDetail[];
 }
 
+function safeJsonStringify(value: unknown): string {
+  return JSON.stringify(value, (_key: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
+}
+
 export interface ReconOptions {
   rollingDays?: number;
 }
@@ -123,8 +127,8 @@ export class ReconciliationEngine {
             result_type: ResultType.MATCH,
             business_amount: businessAmount,
             channel_amount: channelAmount,
-            business_data: JSON.stringify(businessItem),
-            channel_data: JSON.stringify(channelItem),
+            business_data: safeJsonStringify(businessItem),
+            channel_data: safeJsonStringify(channelItem),
           });
         } else {
           stats.amount_diff++;
@@ -134,8 +138,8 @@ export class ReconciliationEngine {
             business_amount: businessAmount,
             channel_amount: channelAmount,
             diff_amount: businessAmount - channelAmount,
-            business_data: JSON.stringify(businessItem),
-            channel_data: JSON.stringify(channelItem),
+            business_data: safeJsonStringify(businessItem),
+            channel_data: safeJsonStringify(channelItem),
           });
         }
       }
@@ -168,8 +172,8 @@ export class ReconciliationEngine {
             business_amount: businessAmount,
             channel_amount: channelAmount,
             match_date: channelItem.trans_date,
-            business_data: JSON.stringify(businessItem),
-            channel_data: JSON.stringify(channelItem),
+            business_data: safeJsonStringify(businessItem),
+            channel_data: safeJsonStringify(channelItem),
           });
         } else {
           stats.amount_diff++;
@@ -180,8 +184,8 @@ export class ReconciliationEngine {
             channel_amount: channelAmount,
             diff_amount: businessAmount - channelAmount,
             match_date: channelItem.trans_date,
-            business_data: JSON.stringify(businessItem),
-            channel_data: JSON.stringify(channelItem),
+            business_data: safeJsonStringify(businessItem),
+            channel_data: safeJsonStringify(channelItem),
           });
         }
       }
@@ -198,7 +202,7 @@ export class ReconciliationEngine {
         serial_no: serial,
         result_type: ResultType.LONG,
         business_amount: businessAmount,
-        business_data: JSON.stringify(businessItem),
+        business_data: safeJsonStringify(businessItem),
       });
     }
 
@@ -213,7 +217,7 @@ export class ReconciliationEngine {
         serial_no: serial,
         result_type: ResultType.SHORT,
         channel_amount: channelAmount,
-        channel_data: JSON.stringify(channelItem),
+        channel_data: safeJsonStringify(channelItem),
       });
     }
 
