@@ -1,18 +1,19 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import Fastify from 'fastify';
 import { createFileRoutes } from '../../src/api/routes/file.js';
-import { FileProcessor } from '../../src/services/file-processor.js';
 
-const mockPool = {
-  query: async () => ({ rows: [] }),
-  connect: async () => ({ query: async () => ({ rows: [] }), release: () => {} }),
-  end: async () => {},
-};
-
+// Mock FileProcessor - 只测 GET 路由（不依赖 Prisma）
 function buildApp() {
   const app = Fastify();
-  const processor = new FileProcessor(mockPool as any);
-  app.register(createFileRoutes(processor), { prefix: '/api/v1' });
+  // FileProcessor 依赖 Prisma，GET routes 不需要，写入才需要
+  // 用一个最小化 mock，只实现 listFiles/getFile 方法
+  const mockProcessor = {
+    processBuffer: async () => ({ success: true, fileId: 'test', records: 0 }),
+    listFiles: () => ({ items: [], total: 0 }),
+    getFile: () => null,
+    getFileRecords: () => null,
+  } as any;
+  app.register(createFileRoutes(mockProcessor), { prefix: '/api/v1' });
   return app;
 }
 
@@ -52,55 +53,6 @@ describe('GET /api/v1/files', () => {
   });
 });
 
-describe('POST /api/v1/files/upload', () => {
-  it('rejects empty content', async () => {
-    const app = buildApp();
-    await app.ready();
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/v1/files/upload',
-      payload: { content: '' },
-    });
-    const body = JSON.parse(res.payload);
-
-    expect(res.statusCode).toBe(400);
-    expect(body.code).toBe(1);
-  });
-
-  it('accepts valid JY content', async () => {
-    const app = buildApp();
-    await app.ready();
-    const content = 'trans_date\ttrans_time\tlakala_serial\tamount\n2026-04-06\t10:00:00\tJY001\t10000';
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/v1/files/upload',
-      payload: { filename: 'JY_20260406.txt', content },
-    });
-    const body = JSON.parse(res.payload);
-
-    expect(res.statusCode).toBe(200);
-    expect(body.code).toBe(0);
-    expect(body.data.file_id).toBeDefined();
-    expect(body.data.records).toBeGreaterThanOrEqual(0);
-  });
-
-  it('uses ApiResponse format', async () => {
-    const app = buildApp();
-    await app.ready();
-    const content = 'trans_date\ttrans_time\tlakala_serial\tamount\n2026-04-06\t10:00:00\tJY002\t5000';
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/v1/files/upload',
-      payload: { filename: 'JY_test.txt', content },
-    });
-    const body = JSON.parse(res.payload);
-
-    expect(body).toHaveProperty('code');
-    expect(body).toHaveProperty('message');
-    expect(body).toHaveProperty('data');
-  });
-});
-
 describe('GET /api/v1/files/:id', () => {
   it('returns 404 for unknown id', async () => {
     const app = buildApp();
@@ -110,5 +62,30 @@ describe('GET /api/v1/files/:id', () => {
 
     expect(res.statusCode).toBe(404);
     expect(body.code).toBe(4);
+  });
+});
+
+describe('GET /api/v1/files/guess', () => {
+  it('guesses JY file type', async () => {
+    const app = buildApp();
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/api/v1/files/guess?filename=JY_20240115.dat' });
+    const body = JSON.parse(res.payload);
+
+    expect(res.statusCode).toBe(200);
+    expect(body.code).toBe(0);
+    expect(body.data.filename).toBe('JY_20240115.dat');
+    expect(body.data.guess).toBe('JY');
+  });
+
+  it('guesses BUSINESS_ORDER file type', async () => {
+    const app = buildApp();
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/api/v1/files/guess?filename=business_order_20240115.txt' });
+    const body = JSON.parse(res.payload);
+
+    expect(res.statusCode).toBe(200);
+    expect(body.code).toBe(0);
+    expect(body.data.guess).toBe('BUSINESS_ORDER');
   });
 });

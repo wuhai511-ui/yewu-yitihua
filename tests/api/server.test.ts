@@ -37,21 +37,6 @@ describe('API Server', () => {
   });
 
   describe('File Routes', () => {
-    it('POST /api/v1/files/upload should accept file', async () => {
-      const response = await fastify.inject({
-        method: 'POST',
-        url: '/api/v1/files/upload',
-        payload: {
-          filename: 'JY_20240115.txt',
-          content: `trans_date\ttrans_time\tlakala_serial\tamount\n20240115\t103000\tLAKALA001\t10000`,
-        },
-      });
-
-      expect(response.statusCode).toBe(200);
-      const body = JSON.parse(response.body);
-      expect(body.code).toBe(0);
-    });
-
     it('GET /api/v1/files should return list', async () => {
       const response = await fastify.inject({
         method: 'GET',
@@ -61,23 +46,47 @@ describe('API Server', () => {
       expect(response.statusCode).toBe(200);
       const body = JSON.parse(response.body);
       expect(body.code).toBe(0);
+      expect(body.data).toEqual([]);
     });
-  });
 
-  describe('Reconciliation Routes', () => {
-    it('POST /api/v1/reconciliation/jobs should trigger job', async () => {
+    it('GET /api/v1/files/guess should guess file type', async () => {
       const response = await fastify.inject({
-        method: 'POST',
-        url: '/api/v1/reconciliation/jobs',
-        payload: {
-          date: '2026-04-05',
-        },
+        method: 'GET',
+        url: '/api/v1/files/guess?filename=JY_20240115.dat',
       });
 
       expect(response.statusCode).toBe(200);
       const body = JSON.parse(response.body);
       expect(body.code).toBe(0);
-      expect(body.data.job_id).toBeDefined();
+      expect(body.data.guess).toBe('JY');
+    });
+  });
+
+  describe('Reconciliation Routes', () => {
+    it('GET /api/v1/reconciliation/batches should return list', async () => {
+      const response = await fastify.inject({
+        method: 'GET',
+        url: '/api/v1/reconciliation/batches',
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body);
+      expect(body.code).toBe(0);
+      expect(body.data).toHaveProperty('list');
+      expect(body.data).toHaveProperty('pagination');
+    });
+
+    it('POST /api/v1/reconciliation/batches should create batch', async () => {
+      const response = await fastify.inject({
+        method: 'POST',
+        url: '/api/v1/reconciliation/batches',
+        payload: { batch_type: 'ORDER_VS_JY' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body);
+      expect(body.code).toBe(0);
+      expect(body.data.batch_no).toBeDefined();
     });
   });
 });

@@ -568,7 +568,9 @@ export const createAiReconcileRoutes = (
         });
       }
 
-      const result = engine.reconcile(businessData, channelData, batch.batch_type as any);
+      const result = engine.reconcile(businessData, channelData, batch.batch_type as any, {
+        templateId: body.template_id as string | undefined,
+      });
 
       // ??????
       for (const detail of result.details) {

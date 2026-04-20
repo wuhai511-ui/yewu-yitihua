@@ -17,8 +17,9 @@ describe('GET /api/v1/merchants', () => {
 
     expect(res.statusCode).toBe(200);
     expect(body.code).toBe(0);
-    expect(body.data).toBeInstanceOf(Array);
-    expect(body.pagination).toBeDefined();
+    // 实际响应: { code, message, data: { list: [], pagination: {} } }
+    expect(body.data).toHaveProperty('list');
+    expect(body.data).toHaveProperty('pagination');
   });
 
   it('supports pagination', async () => {
@@ -27,7 +28,8 @@ describe('GET /api/v1/merchants', () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/merchants?page=1&pageSize=10' });
     const body = JSON.parse(res.payload);
 
-    expect(body.pagination).toMatchObject({ page: 1, pageSize: 10 });
+    expect(res.statusCode).toBe(200);
+    expect(body.data.pagination).toMatchObject({ page: 1, pageSize: 10, total: 0 });
   });
 
   it('filters by status', async () => {

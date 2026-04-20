@@ -24,6 +24,28 @@ export function createBffRoutes(prisma: PrismaClient): FastifyPluginAsync {
         return reply.status(400).send({ code: 2, message: 'fileType required (JY|JS|JZ|ACC|SEP|DW|D0|JY_FQ|BUSINESS_ORDER)', data: null });
       }
 
+      // 校验 merchantId 归属：用户只能操作自己绑定的商户
+      // 从请求头 x-user-id 获取登录用户 ID（由 auth 中间件设置）
+      const userId = request.headers['x-user-id'] as string;
+      if (userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { merchantId: true },
+        });
+        if (!user) {
+          return reply.status(403).send({ code: 5, message: 'user not found', data: null });
+        }
+        if (user.merchantId && user.merchantId !== merchantId) {
+          return reply.status(403).send({ code: 5, message: 'not authorized to access this merchant', data: null });
+        }
+      }
+
+      // 校验 fileType 合法性
+      const validFileTypes: QztFileType[] = ['JY', 'JS', 'JZ', 'ACC', 'SEP', 'DW', 'D0', 'JY_FQ', 'BUSINESS_ORDER'];
+      if (!validFileTypes.includes(fileType)) {
+        return reply.status(400).send({ code: 2, message: 'invalid fileType', data: null });
+      }
+
       try {
         const result = await bffService.processFile(content, filename, merchantId, fileType);
         if (!result.success) {

@@ -3,6 +3,17 @@
  * 将钱账通原始字段映射为内部格式
  */
 
+/**
+ * 将金额字符串转为整数（分），避免浮点精度问题和 BigInt 小数问题
+ * 例如：100.50 -> 10050, 100 -> 10000, 0.01 -> 1
+ */
+function parseAmount(value: string | undefined | null): bigint {
+  if (!value) return 0n;
+  const num = parseFloat(value);
+  if (isNaN(num)) return 0n;
+  return BigInt(Math.round(num * 100));
+}
+
 export type QztFileType = 'JY' | 'JS' | 'JZ' | 'ACC' | 'SEP' | 'DW' | 'D0' | 'JY_FQ' | 'BUSINESS_ORDER';
 
 export interface QztJyRecord {
@@ -53,6 +64,7 @@ export interface QztAccRecord {
 
 /**
  * 将钱账通原始记录转换为内部存储格式
+ * 金额字段从 元 字符串转为整数 分 的 BigInt
  */
 export function qztToInternal(record: any, fileType: QztFileType): any {
   switch (fileType) {
@@ -69,9 +81,9 @@ export function qztToInternal(record: any, fileType: QztFileType): any {
         card_no: record.CARD_NO,
         pay_channel: record.PAY_CHANNEL,
         bank_name: record.BANK_NAME,
-        amount: BigInt(record.AMOUNT || 0),
-        fee: BigInt(record.FEE || 0),
-        settle_amount: BigInt(record.SETTLE_AMOUNT || 0),
+        amount: parseAmount(record.AMOUNT),
+        fee: parseAmount(record.FEE),
+        settle_amount: parseAmount(record.SETTLE_AMOUNT),
         pay_method: record.PAY_METHOD,
         remark: record.REMARK,
       };
@@ -82,26 +94,43 @@ export function qztToInternal(record: any, fileType: QztFileType): any {
         terminal_no: record.TERMINAL_NO,
         lakala_serial: record.LAKALA_SERIAL,
         settle_date: record.SETTLE_DATE,
-        amount: BigInt(record.AMOUNT || 0),
-        fee: BigInt(record.FEE || 0),
-        settle_amount: BigInt(record.SETTLE_AMOUNT || 0),
+        amount: parseAmount(record.AMOUNT),
+        fee: parseAmount(record.FEE),
+        settle_amount: parseAmount(record.SETTLE_AMOUNT),
         settle_status: parseInt(record.SETTLE_STATUS || '0', 10),
       };
     case 'JZ':
       return {
         settle_date: record.SETTLE_DATE,
         wallet_type: record.WALLET_TYPE,
-        amount: BigInt(record.AMOUNT || 0),
-        fee: BigInt(record.FEE || 0),
-        settle_amount: BigInt(record.SETTLE_AMOUNT || 0),
+        amount: parseAmount(record.AMOUNT),
+        fee: parseAmount(record.FEE),
+        settle_amount: parseAmount(record.SETTLE_AMOUNT),
       };
     case 'ACC':
       return {
         account_no: record.ACCOUNT_NO,
         settle_date: record.SETTLE_DATE,
-        amount: BigInt(record.AMOUNT || 0),
-        fee: BigInt(record.FEE || 0),
-        settle_amount: BigInt(record.SETTLE_AMOUNT || 0),
+        amount: parseAmount(record.AMOUNT),
+        fee: parseAmount(record.FEE),
+        settle_amount: parseAmount(record.SETTLE_AMOUNT),
+      };
+    case 'SEP':
+    case 'DW':
+    case 'D0':
+    case 'JY_FQ':
+    case 'BUSINESS_ORDER':
+      // 统一处理：转换所有金额字段
+      return {
+        ...record,
+        amount: parseAmount(record.AMOUNT),
+        fee: parseAmount(record.FEE),
+        settle_amount: parseAmount(record.SETTLE_AMOUNT),
+        // 针对 SEP 类型特有字段
+        split_amount: parseAmount(record.SPLIT_AMOUNT),
+        // 针对 DW/D0 类型特有字段
+        withdraw_amount: parseAmount(record.WITHDRAW_AMOUNT),
+        actual_amount: parseAmount(record.ACTUAL_AMOUNT),
       };
     default:
       return record;

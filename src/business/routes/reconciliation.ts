@@ -290,4 +290,26 @@ export const reconciliationRoutes: FastifyPluginAsync = async (fastify) => {
     reply.header('Content-Disposition', `attachment; filename="reconciliation_${batch.batch_no}.csv"`);
     return reply.send('\uFEFF' + csv); // BOM for Excel
   });
+
+  /**
+   * GET /reconciliation/templates — 获取对账模板列表
+   */
+  fastify.get('/reconciliation/templates', async () => {
+    const { getAllReconTemplates } = await import('../../config/reconciliation-templates.js');
+    const templates = getAllReconTemplates();
+    return ok(templates);
+  });
+
+  /**
+   * GET /reconciliation/templates/:id — 获取对账模板详情
+   */
+  fastify.get('/reconciliation/templates/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const { getReconTemplate } = await import('../../config/reconciliation-templates.js');
+    const template = getReconTemplate(id);
+    if (!template) {
+      return err(1, 'Template not found');
+    }
+    return ok(template);
+  });
 };

@@ -1,43 +1,59 @@
-import type { ParseResult } from '../types/parser.js';
-import { parsePipeDelimited, parseCSV, parseExcelBuffer, isExcelFile, type ParsedData } from '../utils/file-parser.js';
+﻿import type { ParseResult } from '../types/parser.js';
+import {
+  parseCSV,
+  parseExcelBuffer,
+  parseTextByDelimiter,
+  isExcelFile,
+  type ParsedData,
+} from '../utils/file-parser.js';
 
 /**
  * 业务订单数据结构
  */
 export interface BusinessOrder {
-  order_no: string;           // 订单编号
-  order_type: string;         // 订单类型
-  pay_method: string;         // 支付方式
-  channel_name: string;       // 渠道名称
-  customer_phone?: string;    // 顾客手机号
-  customer_name?: string;     // 顾客姓名
-  order_amount: number;       // 订单金额（分）
-  received_amount: number;    // 实收金额（分）
-  paid_amount: number;        // 实付金额（分）
-  channel_fee: number;        // 通道手续费（分）
-  order_status: string;       // 订单状态
-  pay_serial_no?: string;     // 支付流水号
-  orig_serial_no?: string;    // 原交易流水号
-  trans_date?: string;        // 交易日期
+  order_no: string;
+  order_type: string;
+  pay_method: string;
+  channel_name: string;
+  customer_phone?: string;
+  customer_name?: string;
+  order_amount: number;
+  received_amount: number;
+  paid_amount: number;
+  channel_fee: number;
+  order_status: string;
+  pay_serial_no?: string;
+  orig_serial_no?: string;
+  trans_date?: string;
 }
 
 export class BusinessOrderParser {
-  // 字段映射：表头 -> 数据库字段
   private fieldMap: Record<string, string> = {
     '订单编号': 'order_no',
+    '子单号': 'order_no',
     '订单类型': 'order_type',
+    '来源': 'order_type',
     '支付方式': 'pay_method',
+    '协议公司': 'pay_method',
     '渠道名称': 'channel_name',
+    '网点名称': 'channel_name',
     '顾客手机号': 'customer_phone',
     '顾客姓名': 'customer_name',
     '订单金额': 'order_amount',
+    'PMS金额': 'order_amount',
     '实收金额': 'received_amount',
+    '结算金额': 'received_amount',
     '实付金额': 'paid_amount',
+    '交易金额': 'paid_amount',
     '通道手续费': 'channel_fee',
+    '手续费': 'channel_fee',
     '订单状态': 'order_status',
     '支付流水号': 'pay_serial_no',
+    '交易流水号': 'pay_serial_no',
     '原交易流水号': 'orig_serial_no',
+    '中介单号': 'orig_serial_no',
     '交易日期': 'trans_date',
+    '结账日期': 'trans_date',
   };
 
   parse(content: string, filename?: string, buffer?: Buffer): ParseResult<BusinessOrder> {
@@ -47,7 +63,6 @@ export class BusinessOrderParser {
 
     let data: ParsedData;
 
-    // 二进制文件（xlsx/xls）直接用 buffer 解析
     if (buffer && filename && isExcelFile(filename)) {
       data = parseExcelBuffer(buffer);
     } else {
@@ -55,7 +70,7 @@ export class BusinessOrderParser {
       if (ext === 'csv') {
         data = parseCSV(content);
       } else {
-        data = parsePipeDelimited(content);
+        data = parseTextByDelimiter(content);
       }
     }
 
@@ -79,7 +94,6 @@ export class BusinessOrderParser {
   }
 
   validate(record: Partial<BusinessOrder>): boolean {
-    // 必填字段：订单编号、订单金额
     return !!record.order_no && record.order_amount !== undefined;
   }
 
@@ -87,19 +101,18 @@ export class BusinessOrderParser {
     const raw: Record<string, unknown> = {};
 
     headers.forEach((header, index) => {
-      const fieldName = this.fieldMap[header];
+      const normalizedHeader = String(header || '').trim();
+      const fieldName = this.fieldMap[normalizedHeader];
       if (fieldName && values[index] !== undefined) {
         raw[fieldName] = values[index];
       }
     });
 
-    // 金额字段转换为分（如果输入是元，需要乘以100）
     const parseAmount = (value: unknown): number => {
       if (!value) return 0;
       const str = String(value).replace(/[,，]/g, '');
       const num = parseFloat(str);
       if (isNaN(num)) return 0;
-      // 如果数值看起来像元（小数或小于10000），转换为分
       if (str.includes('.') || num < 10000) {
         return Math.round(num * 100);
       }
