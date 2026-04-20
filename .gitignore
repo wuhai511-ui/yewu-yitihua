@@ -30,6 +30,12 @@ coverage/
 *.tmp
 *.temp
 
+# Backups
+backups/
+
+# Server patches
+_server_patch/
+
 # SQLite databases
 *.db
 *.db-journal

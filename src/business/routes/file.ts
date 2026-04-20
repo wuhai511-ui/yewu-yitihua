@@ -1,13 +1,16 @@
-/**
- * 文件管理 API
- * POST /files/upload multipart 上传
- * POST /files/ingest 第三方系统推送二进制
- * GET  /files 文件列表
- * GET  /files/:id 文件详情
- * GET  /files/:id/records 文件解析记录
+﻿/**
+ * 鏂囦欢绠＄悊 API
+ * POST /files/upload multipart 涓婁紶
+ * POST /files/ingest 绗笁鏂圭郴缁熸帹閫佷簩杩涘埗
+ * GET  /files 鏂囦欢鍒楄〃
+ * GET  /files/:id 鏂囦欢璇︽儏
+ * GET  /files/:id/records 鏂囦欢瑙ｆ瀽璁板綍
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { FileProcessor, guessFileType } from '../services/file-processor.js';
+import { askAIForTemplateGeneration, analyzeHeaders, inferDelimiter } from '../services/template-ai.js';
+import { detectSource, getSupportedSources, type SourceKind } from '../../utils/source-detector.js';
+import { parseFileContent, parseExcelBuffer, isExcelFile } from '../../utils/file-parser.js';
 
 interface ApiResponse<T = unknown> {
   code: number;
@@ -24,7 +27,7 @@ function err(code: number, message: string) {
   return { code, message, data: null as unknown };
 }
 
-/** 从请求中提取 merchantId（支持 header、multipart field、JSON body） */
+/** 浠庤姹備腑鎻愬彇 merchantId锛堟敮鎸?header銆乵ultipart field銆丣SON body锛?*/
 function extractMerchantId(request: any): string | undefined {
   // 1. Header x-merchant-id
   const headerMerchantId = request.headers['x-merchant-id'] as string;
@@ -40,7 +43,7 @@ function extractMerchantId(request: any): string | undefined {
   return undefined;
 }
 
-/** 从 multipart 表单提取 merchantId */
+/** 浠?multipart 琛ㄥ崟鎻愬彇 merchantId */
 async function extractMerchantIdFromMultipart(request: any): Promise<string | undefined> {
   const parts = request.parts();
   for await (const part of parts) {
@@ -99,7 +102,7 @@ export function createFileRoutes(processor: FileProcessor): FastifyPluginAsync {
         }
       }
 
-      // 也尝试从 header 获取
+      // 涔熷皾璇曚粠 header 鑾峰彇
       if (!merchantId) {
         merchantId = (request.headers['x-merchant-id'] as string) || undefined;
       }
@@ -115,6 +118,50 @@ export function createFileRoutes(processor: FileProcessor): FastifyPluginAsync {
       }
 
       return ok({ file_id: result.fileId, records: result.records, type: result.type });
+    });
+    fastify.post('/files/import-with-template', async (request, reply) => {
+      const body = request.body as Record<string, unknown>;
+      const templateId = String(body.template_id || '').trim();
+      const filename = String(body.filename || 'business-order.txt');
+      const contentBase64 = typeof body.content_base64 === 'string' ? body.content_base64 : '';
+      const merchantId = extractMerchantId(request);
+
+      if (!templateId || !contentBase64) {
+        return reply.status(400).send(err(1, 'template_id and content_base64 are required'));
+      }
+
+      let buffer: Buffer;
+      try {
+        buffer = Buffer.from(contentBase64, 'base64');
+      } catch {
+        return reply.status(400).send(err(1, 'invalid content_base64'));
+      }
+
+      if (!buffer || buffer.length === 0) {
+        return reply.status(400).send(err(1, 'empty file content'));
+      }
+
+      const ext = filename.toLowerCase().split('.').pop();
+      const content = ext === 'xlsx' || ext === 'xls' ? '' : buffer.toString('utf-8');
+      const result = await processor.processBuffer(
+        content,
+        filename,
+        'upload',
+        'BUSINESS_ORDER',
+        buffer,
+        merchantId,
+      );
+
+      if (!result.success) {
+        return reply.status(400).send(err(2, result.error || 'Process failed'));
+      }
+
+      return ok({
+        file_id: result.fileId,
+        template_id: templateId,
+        records: result.records,
+        warnings: [],
+      });
     });
 
     fastify.post('/files/ingest', async (request, reply) => {
@@ -198,6 +245,131 @@ export function createFileRoutes(processor: FileProcessor): FastifyPluginAsync {
       }
       const type = guessFileType(filename);
       return ok({ filename, guess: type });
+    });
+
+    /**
+     * POST /files/analyze 鈥?AI 鍒嗘瀽鏂囦欢琛ㄥご锛岀敓鎴愭ā鏉垮缓璁紙涓嶈惤搴擄級
+     *
+     * body: { filename, content, type_hint?, sample_rows? }
+     */
+    fastify.post('/files/analyze', async (request) => {
+      const body = request.body as Record<string, unknown>;
+      const filename = String(body.filename || 'uploaded.txt');
+      const content = typeof body.content === 'string' ? body.content : '';
+      const typeHint = body.type_hint as string | undefined;
+      const sampleRows = (body.sample_rows as string[][]) || [];
+
+      if (!content.trim()) {
+        return err(1, 'content is required and cannot be empty');
+      }
+
+      const lines = content.split(/[\r\n]+/).filter(l => l.trim());
+      if (lines.length === 0) {
+        return err(1, 'file content is empty');
+      }
+
+      const headerLine = lines[0];
+      const delimiter = inferDelimiter(headerLine);
+
+      // 瑙ｆ瀽琛ㄥご锛堝幓鎺?BOM 鍜屽紩鍙凤級
+      const headers = headerLine.split(delimiter).map(h => h.trim().replace(/^[\uFEFF"']|[\uFEFF"']$/g, ''));
+
+      // 鎻愬彇鏍蜂緥琛岋紙鏈€澶?琛岋級
+      const rows = lines.slice(1, 4).map(line =>
+        line.split(delimiter).map(v => v.trim().replace(/^[\uFEFF"']|[\uFEFF"']$/g, ''))
+      );
+      const effectiveSampleRows = sampleRows.length > 0 ? sampleRows : rows;
+
+      // 璋冪敤 AI 鐢熸垚妯℃澘寤鸿锛堟湰鍦板垎鏋?+ DeepSeek API 鍙屾ā寮忥級
+      const generated = await askAIForTemplateGeneration(headers, effectiveSampleRows, {
+        fileTypeHint: typeHint,
+      });
+
+      const guessedType = guessFileType(filename);
+
+      // 来源检测
+      const sourceDetection = detectSource(filename, headers);
+
+      return ok({
+        filename,
+        guessed_type: guessedType,
+        detected_type: generated.type,
+        detected_source: sourceDetection.source_kind,
+        source_label: sourceDetection.source_label,
+        source_confidence: sourceDetection.confidence,
+        supported_sources: getSupportedSources(),
+        headers,
+        delimiter,
+        suggested_template: {
+          name: generated.name,
+          type: generated.type,
+          field_config: generated.fieldConfig,
+          delimiter: generated.delimiter,
+          header_row: generated.headerRow,
+          data_start_row: generated.dataStartRow,
+        },
+        confidence: generated.confidence,
+        unknown_fields: generated.fieldConfig.fields
+          .filter(f => !f.field || f.field === 'unknown')
+          .map(f => f.header),
+        reasoning: generated.reasoning || null,
+        rows_preview: effectiveSampleRows.slice(0, 3),
+      });
+    });
+
+    /**
+     * POST /files/analyze-binary — Binary file analysis (supports Excel)
+     * multipart: file + filename
+     */
+    fastify.post('/files/analyze-binary', async (request, reply) => {
+      if (!request.isMultipart()) {
+        return reply.status(400).send(err(1, 'multipart required'));
+      }
+
+      let filename = 'uploaded.txt';
+      let buffer: Buffer | undefined;
+
+      const parts = request.parts();
+      for await (const part of parts) {
+        if (part.type === 'file') {
+          filename = part.filename || filename;
+          buffer = await part.toBuffer();
+        }
+      }
+
+      if (!buffer) {
+        return reply.status(400).send(err(2, 'No file uploaded'));
+      }
+
+      let headers: string[] = [];
+      let content = '';
+
+      try {
+        if (isExcelFile(filename)) {
+          const parsed = parseExcelBuffer(buffer);
+          headers = parsed.headers;
+        } else {
+          content = buffer.toString('utf-8');
+          const parsed = parseFileContent(content, filename);
+          headers = parsed.headers;
+        }
+      } catch (parseError) {
+        return reply.status(400).send(err(3, 'Failed to parse file'));
+      }
+
+      const guessedType = guessFileType(filename);
+      const sourceDetection = detectSource(filename, headers);
+
+      return ok({
+        filename,
+        guessed_type: guessedType,
+        detected_source: sourceDetection.source_kind,
+        source_label: sourceDetection.source_label,
+        source_confidence: sourceDetection.confidence,
+        supported_sources: getSupportedSources(),
+        headers,
+        row_count: headers.length > 0 ? 1 : 0,
+      });
     });
   };
 }

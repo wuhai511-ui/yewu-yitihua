@@ -362,3 +362,25 @@ model ReconciliationBatch {
   @@index([status])
   @@index([batch_type])
 }
+
+// ─── 上传文件记录 ───────────────────────────────────────────────────────────
+
+model UploadedFile {
+  id            String   @id @default(uuid())
+  filename      String                            // 原始文件名
+  file_type     String   @map("file_type")        // JY / JS / BUSINESS_ORDER 等
+  source        String   @default("upload")        // sftp / upload / api
+  source_label  String?  @map("source_label")     // 来源标签：微信账单/支付宝账单/拉卡拉账单 等
+  source_kind   String?  @map("source_kind")      // 来源类型：wechat/alipay/lakala/meituan/douyin/bank
+  record_count  Int      @default(0) @map("record_count") // 解析记录数
+  merchant_id   String?  @map("merchant_id")      // 关联商户
+  session_id    String?  @map("session_id")       // AI 会话 ID
+  headers_json  String?  @map("headers_json")     // 表头 JSON（用于来源识别）
+  status        Int      @default(1)              // 1=正常 0=删除
+  created_at    DateTime @default(now())
+
+  @@index([file_type])
+  @@index([source_kind])
+  @@index([session_id])
+  @@index([merchant_id])
+}

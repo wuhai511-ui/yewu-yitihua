@@ -11,6 +11,8 @@ import { JzParser } from '../../parser/jz-parser.js';
 import { SepParser } from '../../parser/sep-parser.js';
 import { TransactionRepository } from '../repositories/transaction.repo.js';
 import { SettlementRepository } from '../repositories/settlement.repo.js';
+import { detectSource, getSupportedSources, type SourceKind } from '../../utils/source-detector.js';
+import { parseFileContent, parseExcelBuffer, isExcelFile } from '../../utils/file-parser.js';
 
 export interface ProcessResult {
   success: boolean;
@@ -18,6 +20,8 @@ export interface ProcessResult {
   type?: string;
   error?: string;
   fileId?: string;
+  source_label?: string;
+  source_kind?: SourceKind;
 }
 
 type FileSource = 'sftp' | 'upload' | 'api';
@@ -29,6 +33,8 @@ export interface FileMeta {
   source: string;
   records: number;
   createdAt: string;
+  source_label?: string;
+  source_kind?: SourceKind;
 }
 
 interface ListFilesOptions {
@@ -111,12 +117,39 @@ export class FileProcessor {
       return { success: false, records: 0, error: parseResult.error };
     }
 
+    // 来源识别：解析表头用于来源检测
+    let headers: string[] = [];
+    try {
+      if (buffer && filename && isExcelFile(filename)) {
+        const parsed = parseExcelBuffer(buffer);
+        headers = parsed.headers;
+      } else if (content) {
+        const parsed = parseFileContent(content, filename);
+        headers = parsed.headers;
+      }
+    } catch {
+      // 解析表头失败不影响主流程
+    }
+    const sourceDetection = detectSource(filename, headers);
+
     const fileId = `${fileType}_${Date.now()}`;
     let savedCount = parseResult.records.length;
 
     try {
       if (this.prisma) {
         savedCount = await this.saveRecords(fileType, parseResult.records, fileId, merchantId);
+        // 持久化文件记录（含来源标签）
+        await this.saveFileRecord({
+          fileId,
+          filename,
+          fileType,
+          source,
+          sourceLabel: sourceDetection.source_label,
+          sourceKind: sourceDetection.source_kind,
+          recordCount: savedCount,
+          merchantId,
+          headersJson: headers.length > 0 ? JSON.stringify(headers) : null,
+        });
       }
     } catch (error) {
       return {
@@ -133,6 +166,8 @@ export class FileProcessor {
       source,
       records: savedCount,
       createdAt: new Date().toISOString(),
+      source_label: sourceDetection.source_label,
+      source_kind: sourceDetection.source_kind,
     });
 
     if (parseResult.records.length > 0) {
@@ -144,6 +179,8 @@ export class FileProcessor {
       records: savedCount,
       type: fileType,
       fileId,
+      source_label: sourceDetection.source_label,
+      source_kind: sourceDetection.source_kind,
     };
   }
 
@@ -325,6 +362,96 @@ export class FileProcessor {
       });
     }
     return records.length;
+  }
+
+  /** 分析文件来源（不上传，仅检测） */
+  async analyzeSource(filename: string, content?: string, buffer?: Buffer): Promise<{
+    detected_source: SourceKind;
+    source_label: string;
+    confidence: number;
+    headers: string[];
+    supported_sources: Array<{ kind: SourceKind; label: string }>;
+  }> {
+    let headers: string[] = [];
+
+    try {
+      if (buffer && isExcelFile(filename)) {
+        const parsed = parseExcelBuffer(buffer);
+        headers = parsed.headers;
+      } else if (content) {
+        const parsed = parseFileContent(content, filename);
+        headers = parsed.headers;
+      }
+    } catch {
+      // ignore
+    }
+
+    const detection = detectSource(filename, headers);
+
+    return {
+      detected_source: detection.source_kind,
+      source_label: detection.source_label,
+      confidence: detection.confidence,
+      headers,
+      supported_sources: getSupportedSources(),
+    };
+  }
+
+  /** 获取文件列表（含来源标签，优先从数据库） */
+  async listFilesAsync(opts: ListFilesOptions): Promise<{ items: FileMeta[]; total: number }> {
+    if (this.prisma) {
+      const where: any = { status: 1 };
+      if (opts.fileType) where.file_type = opts.fileType;
+
+      const total = await this.prisma.uploadedFile.count({ where });
+      const rows = await this.prisma.uploadedFile.findMany({
+        where,
+        orderBy: { created_at: 'desc' },
+        skip: (opts.page - 1) * opts.pageSize,
+        take: opts.pageSize,
+      });
+
+      const items: FileMeta[] = rows.map(r => ({
+        id: r.id,
+        filename: r.filename,
+        type: r.file_type,
+        source: r.source,
+        records: r.record_count,
+        createdAt: r.created_at.toISOString(),
+        source_label: r.source_label ?? undefined,
+        source_kind: (r.source_kind as SourceKind) ?? undefined,
+      }));
+
+      return { items, total };
+    }
+    return this.listFiles(opts);
+  }
+
+  private async saveFileRecord(params: {
+    fileId: string;
+    filename: string;
+    fileType: string;
+    source: string;
+    sourceLabel: string;
+    sourceKind: SourceKind;
+    recordCount: number;
+    merchantId?: string;
+    headersJson?: string | null;
+  }): Promise<void> {
+    if (!this.prisma) return;
+    await this.prisma.uploadedFile.create({
+      data: {
+        id: params.fileId,
+        filename: params.filename,
+        file_type: params.fileType,
+        source: params.source,
+        source_label: params.sourceLabel,
+        source_kind: params.sourceKind,
+        record_count: params.recordCount,
+        merchant_id: params.merchantId,
+        headers_json: params.headersJson,
+      },
+    });
   }
 
   private async saveBusinessOrders(merchantId: string, records: any[], fileId?: string): Promise<number> {
